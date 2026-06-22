@@ -118,16 +118,27 @@ export function SlewVsStepChart({
     svg.attr('viewBox', `0 0 ${W} ${H}`)
     const g = svg.append('g').attr('transform', `translate(${margin.left},${margin.top})`)
 
-    // Symmetric y-domain covering every trace + the ± threshold band.
+    // Symmetric y-domain covering every trace + the ± threshold band. A
+    // symmetric-log scale shows the approach to lock across orders of magnitude
+    // while still handling zero and negative offsets (linear within ±1 µs).
     const maxData = Math.max(...data.flatMap(d => [Math.abs(d.step), Math.abs(d.slew), Math.abs(d.servo)]))
     const maxAbs = Math.max(maxData, stepThresholdNs, 1) * 1.12
-    const yScale = d3.scaleLinear().domain([-maxAbs, maxAbs]).range([innerH, 0])
+    const yScale = d3.scaleSymlog().domain([-maxAbs, maxAbs]).range([innerH, 0]).constant(1000)
+
+    // Decade tick values (±1 µs, ±10 µs, …) plus zero.
+    const decades: number[] = []
+    for (let v = 1000; v <= maxAbs; v *= 10) decades.push(v)
+    const yTicks = [0, ...decades, ...decades.map(d => -d)]
 
     // Grid
     g.append('g')
-      .call(d3.axisLeft(yScale).tickSize(-innerW).tickFormat(() => ''))
+      .call(d3.axisLeft(yScale).tickValues(yTicks).tickSize(-innerW).tickFormat(() => ''))
       .call(sel => sel.select('.domain').remove())
       .call(sel => sel.selectAll('line').attr('stroke', '#1F2937').attr('stroke-dasharray', '3,3'))
+    // Labeled y axis
+    g.append('g')
+      .call(d3.axisLeft(yScale).tickValues(yTicks).tickFormat(d => fmtNs(Number(d))))
+      .call(sel => { sel.select('.domain').attr('stroke', '#374151'); sel.selectAll('text').attr('fill', '#6B7280').attr('font-size', '10') })
 
     // Slew zone band + threshold lines
     g.append('rect')
@@ -165,7 +176,7 @@ export function SlewVsStepChart({
     g.append('text').attr('x', innerW / 2).attr('y', innerH + 34).attr('text-anchor', 'middle')
       .attr('fill', '#6B7280').attr('font-size', '11').text('Time (seconds after sync)')
     g.append('text').attr('transform', 'rotate(-90)').attr('x', -innerH / 2).attr('y', -56)
-      .attr('text-anchor', 'middle').attr('fill', '#6B7280').attr('font-size', '11').text('Clock offset (ns)')
+      .attr('text-anchor', 'middle').attr('fill', '#6B7280').attr('font-size', '11').text('Clock offset — log scale')
 
     const def = (d: DataPoint) => inSegment(d.t)
     const lineSlew = d3.line<DataPoint>().defined(def).x(d => xPix(d.t)).y(d => yScale(d.slew)).curve(d3.curveMonotoneX)
