@@ -47,7 +47,8 @@ function ClockFace({ offsetNs, label, color }: { offsetNs: number; label: string
 
 export function ClockAdjustment() {
   const [initialOffset, setInitialOffset] = useState(50_000)
-  const [_animOffset] = useState(initialOffset)
+  const [stepThreshold, setStepThreshold] = useState(125_000)
+  const willStep = Math.abs(initialOffset) > stepThreshold
 
   return (
     <SectionWrapper id="clock-adjustment">
@@ -76,6 +77,7 @@ export function ClockAdjustment() {
               <li>✗ Time jumps backward — dangerous for timestamps</li>
               <li>✗ Breaks monotonic clocks (CLOCK_MONOTONIC unaffected)</li>
               <li>✗ Can corrupt timeouts, leases, kerberos tickets</li>
+              <li>🔊 Audio: drops or repeats samples → audible click/pop</li>
             </ul>
             <div className="mt-3 bg-gray-800 rounded-lg p-3 font-mono text-xs text-gray-300">
               <span className="text-gray-500"># Typical threshold: &gt;1 ms → step</span><br />
@@ -97,6 +99,7 @@ export function ClockAdjustment() {
               <li>✓ Safe for logs, databases, certificates</li>
               <li>✗ Slow to converge for large offsets</li>
               <li>✗ Bounded rate: Linux max ±500 ppm (±500 ns/ms)</li>
+              <li>🔊 Audio: smooth, but the slew itself is a rate error while converging</li>
             </ul>
             <div className="mt-3 bg-gray-800 rounded-lg p-3 font-mono text-xs text-gray-300">
               <span className="text-gray-500"># Adjust oscillator frequency via adjtimex()</span><br />
@@ -108,33 +111,61 @@ export function ClockAdjustment() {
         {/* Chart */}
         <div className="bg-gray-900 rounded-2xl p-6 border border-gray-800">
           <h3 className="text-lg font-semibold text-white mb-4">Convergence Comparison</h3>
-          <div className="mb-4 flex items-center gap-4 flex-wrap">
-            <div className="flex flex-col gap-1">
-              <label className="text-xs text-gray-500">Initial offset</label>
-              <div className="flex items-center gap-2">
-                <input
-                  type="range"
-                  min="1000"
-                  max="500000"
-                  step="1000"
-                  value={initialOffset}
-                  onChange={e => setInitialOffset(Number(e.target.value))}
-                  className="w-32 accent-ptp-blue"
-                />
-                <span className="font-mono text-sm text-ptp-blue w-20">{formatNs(initialOffset)}</span>
+          <div className="mb-4 flex items-start gap-6 flex-wrap">
+            <div className="flex flex-col gap-3">
+              <div className="flex flex-col gap-1">
+                <label className="text-xs text-gray-500">
+                  Initial offset <span className="text-gray-600">(may be negative)</span>
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="range"
+                    min="-500000"
+                    max="500000"
+                    step="1000"
+                    value={initialOffset}
+                    onChange={e => setInitialOffset(Number(e.target.value))}
+                    className="w-40 accent-ptp-blue"
+                  />
+                  <span className="font-mono text-sm text-ptp-blue w-24">{formatNs(initialOffset)}</span>
+                </div>
+              </div>
+              <div className="flex flex-col gap-1">
+                <label className="text-xs text-gray-500">Step threshold</label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="range"
+                    min="10000"
+                    max="500000"
+                    step="1000"
+                    value={stepThreshold}
+                    onChange={e => setStepThreshold(Number(e.target.value))}
+                    className="w-40 accent-ptp-amber"
+                  />
+                  <span className="font-mono text-sm text-ptp-amber w-24">{formatNs(stepThreshold)}</span>
+                </div>
+              </div>
+              <div className={`text-sm rounded-lg px-3 py-2 border ${
+                willStep
+                  ? 'bg-ptp-red/10 border-ptp-red/30 text-ptp-red'
+                  : 'bg-ptp-green/10 border-ptp-green/30 text-ptp-green'
+              }`}>
+                |offset| {willStep ? '>' : '≤'} threshold → servo will{' '}
+                <span className="font-semibold">{willStep ? 'STEP' : 'SLEW'}</span>
               </div>
             </div>
 
             {/* Animated clock faces showing slew vs step */}
             <div className="flex gap-8 ml-auto">
               <ClockFace offsetNs={0} label="Master" color="#F59E0B" />
-              <ClockFace offsetNs={_animOffset} label="Slave (initial)" color="#EF4444" />
-              <ClockFace offsetNs={0} label="After step" color="#10B981" />
+              <ClockFace offsetNs={initialOffset} label="Slave (initial)" color="#EF4444" />
+              <ClockFace offsetNs={0} label="After correction" color="#10B981" />
             </div>
           </div>
-          <SlewVsStepChart initialOffsetNs={initialOffset} slewRateNsPerSec={500} />
+          <SlewVsStepChart initialOffsetNs={initialOffset} slewRateNsPerSec={500} stepThresholdNs={stepThreshold} />
           <p className="text-xs text-gray-600 mt-2 text-center">
-            Red dashed = step (instant correction). Green = slew (500 ns/s rate limit). Purple shading = difference.
+            Red dashed = step (instant). Green = slew (500 ns/s limit). Blue highlight = what the servo actually does
+            given the threshold. Shaded band = the slew zone (|offset| ≤ threshold).
           </p>
         </div>
 
@@ -152,6 +183,12 @@ export function ClockAdjustment() {
           <p className="text-xs text-gray-500 mt-3">
             This is why PTP daemons (ptp4l, phc2sys) step the clock when the offset is large,
             then switch to slew once within the slew-convergence window.
+          </p>
+          <p className="text-xs text-gray-500 mt-2">
+            <span className="text-gray-300">For 48 kHz audio:</span> a step drops/duplicates samples (a click),
+            while the max 500 ns/s slew is a 500 ppb rate error — only ~0.024 samples/s — inaudible, but it must
+            settle before the ring buffer drifts out. Once locked, the residual rate error is what determines how
+            long the buffer survives.
           </p>
         </div>
       </div>

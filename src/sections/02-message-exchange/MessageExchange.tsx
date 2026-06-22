@@ -76,13 +76,22 @@ export function MessageExchange() {
         <div className="bg-gray-900 rounded-xl p-5 border border-gray-800 flex gap-4">
           <span className="text-3xl mt-0.5">⚡</span>
           <div>
-            <h3 className="font-semibold text-white mb-1">Why hardware timestamping matters</h3>
+            <h3 className="font-semibold text-white mb-1">Why hardware timestamping shapes the protocol</h3>
             <p className="text-sm text-gray-400">
               Software timestamps are taken in the kernel TCP/IP stack — after the interrupt handler, scheduler,
               and DMA transfers introduce jitter of 1–100 µs. A hardware timestamp is latched by the NIC PHY at
               the precise moment the Start-of-Frame delimiter hits the wire, giving sub-100 ns repeatability.
-              Two-step mode exists precisely because hardware can latch t₁ after the fact and deliver it separately.
             </p>
+            <p className="text-sm text-gray-400 mt-2">
+              But the catch is on <span className="text-white font-medium">transmit</span>: software queues the Sync,
+              yet the exact egress time t₁ isn&apos;t known until the frame is already on the wire. Two designs handle this:
+            </p>
+            <ul className="text-sm text-gray-400 mt-2 space-y-1 list-disc pl-5">
+              <li><span className="text-indigo-400 font-medium">Two-step</span> — the MAC latches t₁ and hands it
+                back up to software, which sends it in a follow-up message (works on any NIC that can report egress times).</li>
+              <li><span className="text-ptp-blue font-medium">One-step</span> — the MAC rewrites the outgoing Sync
+                on the fly to embed t₁ as it leaves (needs a NIC that can edit frames in hardware).</li>
+            </ul>
           </div>
         </div>
       </div>

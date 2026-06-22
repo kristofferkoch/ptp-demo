@@ -5,7 +5,36 @@ import { FrequencyChart } from '../../components/charts/FrequencyChart'
 import { runSimulation } from '../../lib/simulation'
 import { DEFAULT_SERVO_CONFIG, DEFAULT_SIM_CONFIG } from '../../types/ptp'
 import { formatNs } from '../../lib/ptp'
-import type { SimConfig } from '../../types/ptp'
+import { sampleSlipPerSec, bufferSamplesForMs, secondsToBufferUnderrun } from '../../lib/audio'
+import type { SimConfig, SimSnapshot } from '../../types/ptp'
+
+const BUFFER_MS = 10 // assumed audio ring-buffer depth
+
+function fmtRate(ppb: number): string {
+  const a = Math.abs(ppb)
+  if (a < 1000) return `${ppb.toFixed(0)} ppb`
+  return `${(ppb / 1000).toFixed(2)} ppm`
+}
+
+function fmtSlip(samplesPerSec: number): string {
+  const a = Math.abs(samplesPerSec)
+  if (a < 1) return `${(samplesPerSec * 60).toFixed(2)} smp/min`
+  return `${samplesPerSec.toFixed(2)} smp/s`
+}
+
+function fmtDuration(sec: number): string {
+  if (!isFinite(sec)) return 'never'
+  if (sec < 1) return `${(sec * 1000).toFixed(0)} ms`
+  if (sec < 60) return `${sec.toFixed(1)} s`
+  if (sec < 3600) return `${(sec / 60).toFixed(1)} min`
+  if (sec < 86_400) return `${(sec / 3600).toFixed(1)} h`
+  return `${(sec / 86_400).toFixed(1)} days`
+}
+
+/** Rate error (ppb) the servo applies per tick; a step is a phase jump, not a rate. */
+function ratePpb(s: SimSnapshot, intervalSec: number): number {
+  return s.adjustmentType === 'step' ? 0 : s.correctionNs / intervalSec
+}
 
 function Slider({ label, min, max, step, value, onChange, format }: {
   label: string; min: number; max: number; step: number
@@ -39,8 +68,21 @@ export function Playground() {
 
   const lastSnap = snapshots[snapshots.length - 1]
   const stepCount = snapshots.filter(s => s.adjustmentType === 'step').length
-  const maxOffset = Math.max(...snapshots.map(s => Math.abs(s.trueOffsetNs)))
   const finalOffset = lastSnap?.trueOffsetNs ?? 0
+
+  // Rate-error metrics — what actually matters for 48 kHz audio.
+  // Peak rate the slave clock ran at while converging (applied slew).
+  const peakRatePpb = Math.max(...snapshots.map(s => Math.abs(ratePpb(s, config.syncIntervalSec))), 0)
+  // Residual rate error = net drift of the true offset over the final window.
+  // (Per-tick corrections jitter and cancel; the buffer integrates the net drift.)
+  const tailN = Math.min(20, snapshots.length - 1)
+  const tailStart = snapshots[snapshots.length - 1 - tailN] ?? snapshots[0]
+  const tailElapsed = (lastSnap?.elapsedSec ?? 0) - tailStart.elapsedSec || config.syncIntervalSec
+  const residualRatePpb = Math.abs(((lastSnap?.trueOffsetNs ?? 0) - tailStart.trueOffsetNs) / tailElapsed)
+  const bufSamples = bufferSamplesForMs(BUFFER_MS)
+  const residualSlip = sampleSlipPerSec(residualRatePpb)
+  const underrunSec = secondsToBufferUnderrun(residualRatePpb, bufSamples)
+  const rateOk = underrunSec > 3600 // buffer survives at least an hour
 
   return (
     <SectionWrapper id="playground">
@@ -49,7 +91,9 @@ export function Playground() {
           <h2 className="text-2xl font-bold text-white mb-2">Interactive Playground</h2>
           <p className="text-gray-400">
             Tune the servo parameters and network conditions to see how they affect convergence.
-            The simulation runs a full PTP session with measurement noise.
+            The simulation runs a full PTP session with measurement noise. For audio sync the metric
+            that matters is the slave&apos;s <span className="text-ptp-blue">rate error</span> — a clock running
+            even slightly fast or slow drifts samples until the soundcard buffer over- or under-runs.
           </p>
         </div>
 
@@ -99,12 +143,13 @@ export function Playground() {
 
           {/* Charts + stats */}
           <div className="lg:col-span-2 space-y-4">
-            {/* Summary stats */}
-            <div className="grid grid-cols-3 gap-3">
+            {/* Summary stats — rate error leads, since that is what audio cares about */}
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
               {[
-                { label: 'Final offset', value: formatNs(Math.abs(finalOffset)), color: Math.abs(finalOffset) < 1000 ? 'text-ptp-green' : 'text-ptp-amber' },
-                { label: 'Steps taken', value: String(stepCount), color: stepCount > 0 ? 'text-ptp-red' : 'text-ptp-green' },
-                { label: 'Peak offset', value: formatNs(maxOffset), color: 'text-gray-300' },
+                { label: 'Residual rate error', value: fmtRate(residualRatePpb), color: rateOk ? 'text-ptp-green' : 'text-ptp-red' },
+                { label: 'Sample slip', value: fmtSlip(residualSlip), color: rateOk ? 'text-ptp-green' : 'text-ptp-amber' },
+                { label: 'Final offset', value: formatNs(Math.abs(finalOffset)), color: 'text-gray-300' },
+                { label: 'Steps taken', value: String(stepCount), color: stepCount > 0 ? 'text-ptp-red' : 'text-gray-300' },
               ].map(s => (
                 <div key={s.label} className="bg-gray-900 rounded-xl p-3 border border-gray-800">
                   <div className="text-xs text-gray-500">{s.label}</div>
@@ -122,12 +167,41 @@ export function Playground() {
               </p>
             </div>
 
-            {/* Frequency chart */}
+            {/* Rate-error chart — the audio-critical view */}
             <div className="bg-gray-900 rounded-2xl p-4 border border-gray-800">
-              <div className="text-sm font-semibold text-gray-400 mb-2">Frequency Correction Over Time</div>
+              <div className="text-sm font-semibold text-gray-400 mb-2">Slave Rate Error Over Time</div>
               <FrequencyChart snapshots={snapshots} syncIntervalSec={config.syncIntervalSec} />
               <p className="text-xs text-gray-600 mt-1 text-center">
-                Purple = frequency offset (ppb) the servo applies via slew. Converges to ~0 as the clock locks.
+                Faint = per-tick correction; bold = effective (averaged) rate error in ppb. The bold line settling
+                to ~0 means the soundcard is running at the right rate — that&apos;s what keeps the buffer stable.
+              </p>
+            </div>
+
+            {/* Audio impact panel */}
+            <div className="bg-gray-900 rounded-2xl p-4 border border-gray-800">
+              <div className="flex items-center gap-2 mb-3">
+                <span className="text-lg">🔊</span>
+                <div className="text-sm font-semibold text-white">Audio impact — 48 kHz, {BUFFER_MS} ms ring buffer</div>
+              </div>
+              <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+                <div className="bg-gray-800 rounded-lg p-3">
+                  <div className="text-xs text-gray-500">Steady-state rate error</div>
+                  <div className={`text-base font-mono font-bold ${rateOk ? 'text-ptp-green' : 'text-ptp-red'}`}>{fmtRate(residualRatePpb)}</div>
+                </div>
+                <div className="bg-gray-800 rounded-lg p-3">
+                  <div className="text-xs text-gray-500">Buffer ({bufSamples} smp) drifts out in</div>
+                  <div className={`text-base font-mono font-bold ${rateOk ? 'text-ptp-green' : 'text-ptp-red'}`}>{fmtDuration(underrunSec)}</div>
+                </div>
+                <div className="bg-gray-800 rounded-lg p-3">
+                  <div className="text-xs text-gray-500">Peak rate error (converging)</div>
+                  <div className="text-base font-mono font-bold text-ptp-amber">{fmtRate(peakRatePpb)}</div>
+                </div>
+              </div>
+              <p className="text-xs text-gray-500 mt-3">
+                The absolute offset can be large and the audio still plays fine — what causes dropouts is a
+                <span className="text-gray-300"> sustained rate error</span> slowly emptying or overflowing the buffer.
+                Raise <span className="font-mono">Jitter</span> or detune the gains and watch the buffer drift-out
+                time collapse even while the offset looks small.
               </p>
             </div>
 

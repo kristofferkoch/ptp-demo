@@ -34,6 +34,8 @@ export function useAnimation({
   const play = useCallback(() => {
     setAnimState('playing')
     clear()
+    // Auto-reset: replaying after the animation finished starts from the top.
+    setFrame(f => (f >= totalFrames - 1 ? 0 : f))
     intervalRef.current = setInterval(() => {
       setFrame(f => {
         if (f >= totalFrames - 1) {

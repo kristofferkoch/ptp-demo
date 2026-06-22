@@ -22,7 +22,9 @@ test.describe('PTP Guide visual snapshots', () => {
 
   test('message exchange section — initial state', async ({ page }) => {
     await page.locator('#message-exchange').scrollIntoViewIfNeeded()
-    await page.waitForTimeout(400)
+    // The diagram auto-plays on mount; Reset pins it to a deterministic frame 0.
+    await page.locator('#message-exchange').getByRole('button', { name: 'Reset' }).click()
+    await page.waitForTimeout(300)
     await expect(page.locator('#message-exchange')).toHaveScreenshot('message-exchange-initial.png')
   })
 
