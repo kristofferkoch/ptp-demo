@@ -48,6 +48,8 @@ function ClockFace({ offsetNs, label, color }: { offsetNs: number; label: string
 export function ClockAdjustment() {
   const [initialOffset, setInitialOffset] = useState(50_000)
   const [stepThreshold, setStepThreshold] = useState(125_000)
+  const [oscPpb, setOscPpb] = useState(0)
+  const [oscWander, setOscWander] = useState(0)
   const willStep = Math.abs(initialOffset) > stepThreshold
 
   return (
@@ -145,6 +147,30 @@ export function ClockAdjustment() {
                   <span className="font-mono text-sm text-ptp-amber w-24">{formatNs(stepThreshold)}</span>
                 </div>
               </div>
+              <div className="flex flex-col gap-1">
+                <label className="text-xs text-gray-500">Oscillator error</label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="range" min="-500" max="500" step="5"
+                    value={oscPpb}
+                    onChange={e => setOscPpb(Number(e.target.value))}
+                    className="w-40 accent-purple-400"
+                  />
+                  <span className="font-mono text-sm text-purple-400 w-24">{oscPpb} ppb</span>
+                </div>
+              </div>
+              <div className="flex flex-col gap-1">
+                <label className="text-xs text-gray-500">Oscillator wander</label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="range" min="0" max="60" step="1"
+                    value={oscWander}
+                    onChange={e => setOscWander(Number(e.target.value))}
+                    className="w-40 accent-purple-400"
+                  />
+                  <span className="font-mono text-sm text-purple-400 w-24">{oscWander === 0 ? 'stable' : `${oscWander} ppb`}</span>
+                </div>
+              </div>
               <div className={`text-sm rounded-lg px-3 py-2 border ${
                 willStep
                   ? 'bg-ptp-red/10 border-ptp-red/30 text-ptp-red'
@@ -162,10 +188,12 @@ export function ClockAdjustment() {
               <ClockFace offsetNs={0} label="After correction" color="#10B981" />
             </div>
           </div>
-          <SlewVsStepChart initialOffsetNs={initialOffset} slewRateNsPerSec={500} stepThresholdNs={stepThreshold} />
+          <SlewVsStepChart initialOffsetNs={initialOffset} slewRateNsPerSec={500} stepThresholdNs={stepThreshold}
+            oscillatorPpb={oscPpb} oscillatorWanderPpb={oscWander} />
           <p className="text-xs text-gray-600 mt-2 text-center">
-            Red dashed = step (instant). Green = slew (500 ns/s limit). Blue highlight = what the servo actually does
-            given the threshold. Shaded band = the slew zone (|offset| ≤ threshold).
+            Red dashed = step once (open loop). Green = continuous slew. Blue = the closed-loop servo. With a bad
+            oscillator the one-shot step drifts away while the servo holds lock. The axis auto-extends to convergence
+            (and splits with a “//” break when that is far out).
           </p>
         </div>
 
