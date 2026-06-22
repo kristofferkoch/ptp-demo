@@ -1,4 +1,5 @@
 import { SectionWrapper } from '../../components/layout/SectionWrapper'
+import { UnitScale } from '../../components/UnitScale'
 
 const USE_CASES = [
   { icon: '📡', title: '5G Networks', desc: 'Phase synchronization to ±1.5 µs across base stations' },
@@ -41,6 +42,9 @@ export function Overview() {
             </div>
           ))}
         </div>
+
+        {/* Units explainer */}
+        <UnitScale />
 
         {/* Use cases */}
         <div>
