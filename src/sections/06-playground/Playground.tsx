@@ -6,9 +6,14 @@ import { runSimulation } from '../../lib/simulation'
 import { DEFAULT_SERVO_CONFIG, DEFAULT_SIM_CONFIG } from '../../types/ptp'
 import { formatNs } from '../../lib/ptp'
 import { sampleSlipPerSec, bufferSamplesForMs, secondsToBufferUnderrun } from '../../lib/audio'
+import { settleIndex, chooseSegments } from '../../lib/timeaxis'
 import type { SimConfig } from '../../types/ptp'
 
 const BUFFER_MS = 10 // assumed audio ring-buffer depth
+const RUN_TICKS = 600 // run long enough to capture slow convergence
+const MAX_SINGLE_SEC = 200 // beyond this, split the time axis
+const HEAD_SEC = 40 // transient window when split
+const TAIL_SEC = 60 // convergence window when split
 
 function fmtRate(ppb: number): string {
   const a = Math.abs(ppb)
@@ -53,7 +58,22 @@ function Slider({ label, min, max, step, value, onChange, format }: {
 export function Playground() {
   const [config, setConfig] = useState<SimConfig>(DEFAULT_SIM_CONFIG)
 
-  const snapshots = useMemo(() => runSimulation(config), [config])
+  // Run long enough to reach convergence, then trim the view to it.
+  const full = useMemo(() => runSimulation({ ...config, ticks: RUN_TICKS }), [config])
+  const { displayed, segments } = useMemo(() => {
+    const band = Math.max(2000, config.jitterNs * 3)
+    const settle = settleIndex(full.map(s => s.trueOffsetNs), band)
+    const margin = Math.ceil(full.length * 0.04) + 5
+    const endIdx = Math.min(settle + margin, full.length - 1)
+    const view = full.slice(0, endIdx + 1)
+    const endSec = view[view.length - 1].elapsedSec
+    return { displayed: view, segments: chooseSegments(endSec, MAX_SINGLE_SEC, HEAD_SEC, TAIL_SEC) }
+  }, [full, config.jitterNs])
+
+  // Adjustment timeline gets crowded over a long run — downsample to ~160 cells.
+  const timelineCells = displayed.length > 160
+    ? displayed.filter((_, i) => i % Math.ceil(displayed.length / 160) === 0)
+    : displayed
 
   const set = <K extends keyof SimConfig>(key: K, value: SimConfig[K]) =>
     setConfig(c => ({ ...c, [key]: value }))
@@ -61,21 +81,21 @@ export function Playground() {
   const setServo = <K extends keyof typeof DEFAULT_SERVO_CONFIG>(key: K, value: number) =>
     setConfig(c => ({ ...c, servoConfig: { ...c.servoConfig, [key]: value } }))
 
-  const lastSnap = snapshots[snapshots.length - 1]
-  const stepCount = snapshots.filter(s => s.adjustmentType === 'step').length
+  const lastSnap = displayed[displayed.length - 1]
+  const stepCount = displayed.filter(s => s.adjustmentType === 'step').length
   const finalOffset = lastSnap?.trueOffsetNs ?? 0
 
   // Rate-error metrics — what actually matters for 48 kHz audio.
   // Net rate error per tick = how fast the true offset is still drifting (ppb).
-  const netRatePpb = snapshots.map((s, i) =>
+  const netRatePpb = displayed.map((s, i) =>
     i === 0 || s.adjustmentType === 'step'
       ? 0
-      : (s.trueOffsetNs - snapshots[i - 1].trueOffsetNs) / config.syncIntervalSec)
+      : (s.trueOffsetNs - displayed[i - 1].trueOffsetNs) / config.syncIntervalSec)
   const peakRatePpb = Math.max(...netRatePpb.map(Math.abs), 0)
   // Residual rate error = net drift of the true offset over the final window.
   // (Per-tick corrections jitter and cancel; the buffer integrates the net drift.)
-  const tailN = Math.min(20, snapshots.length - 1)
-  const tailStart = snapshots[snapshots.length - 1 - tailN] ?? snapshots[0]
+  const tailN = Math.min(20, displayed.length - 1)
+  const tailStart = displayed[displayed.length - 1 - tailN] ?? displayed[0]
   const tailElapsed = (lastSnap?.elapsedSec ?? 0) - tailStart.elapsedSec || config.syncIntervalSec
   const residualRatePpb = Math.abs(((lastSnap?.trueOffsetNs ?? 0) - tailStart.trueOffsetNs) / tailElapsed)
   const bufSamples = bufferSamplesForMs(BUFFER_MS)
@@ -173,7 +193,7 @@ export function Playground() {
             {/* Offset chart */}
             <div className="bg-gray-900 rounded-2xl p-4 border border-gray-800">
               <div className="text-sm font-semibold text-gray-400 mb-2">Clock Offset Over Time</div>
-              <OffsetChart snapshots={snapshots} showMeasured={true} />
+              <OffsetChart snapshots={displayed} showMeasured={true} segments={segments} />
               <p className="text-xs text-gray-600 mt-1 text-center">
                 Blue = true offset. Gray = measured (noisy). Red dashed verticals = step corrections.
               </p>
@@ -182,7 +202,7 @@ export function Playground() {
             {/* Rate-error chart — the audio-critical view */}
             <div className="bg-gray-900 rounded-2xl p-4 border border-gray-800">
               <div className="text-sm font-semibold text-gray-400 mb-2">Slave Rate Error Over Time</div>
-              <FrequencyChart snapshots={snapshots} syncIntervalSec={config.syncIntervalSec} />
+              <FrequencyChart snapshots={displayed} syncIntervalSec={config.syncIntervalSec} segments={segments} />
               <p className="text-xs text-gray-600 mt-1 text-center">
                 Faint = per-tick correction; bold = effective (averaged) rate error in ppb. The bold line settling
                 to ~0 means the soundcard is running at the right rate — that&apos;s what keeps the buffer stable.
@@ -221,7 +241,7 @@ export function Playground() {
             <div className="bg-gray-900 rounded-2xl p-4 border border-gray-800">
               <div className="text-sm font-semibold text-gray-400 mb-2">Adjustment Type per Tick</div>
               <div className="flex gap-0.5 flex-wrap">
-                {snapshots.map(s => (
+                {timelineCells.map(s => (
                   <div
                     key={s.tickIndex}
                     title={`t=${s.elapsedSec}s: ${s.adjustmentType} (${formatNs(s.correctionNs)})`}
