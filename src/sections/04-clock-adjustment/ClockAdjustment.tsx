@@ -3,6 +3,10 @@ import { motion } from 'framer-motion'
 import { SectionWrapper } from '../../components/layout/SectionWrapper'
 import { SlewVsStepChart } from '../../components/charts/SlewVsStepChart'
 import { formatNs } from '../../lib/ptp'
+import { symlogToValue, valueToSymlogPos } from '../../lib/units'
+
+const POS = 1000
+const fmtPpb = (v: number) => Math.abs(v) >= 1000 ? `${(v / 1000).toFixed(2)} ppm` : `${Math.round(v)} ppb`
 
 function ClockFace({ offsetNs, label, color }: { offsetNs: number; label: string; color: string }) {
   const normalizedAngle = (offsetNs / 1_000_000) * 0.5 // exaggerate for visibility
@@ -46,8 +50,8 @@ function ClockFace({ offsetNs, label, color }: { offsetNs: number; label: string
 }
 
 export function ClockAdjustment() {
-  const [initialOffset, setInitialOffset] = useState(50_000)
-  const [stepThreshold, setStepThreshold] = useState(125_000)
+  const [initialOffset, setInitialOffset] = useState(10_000_000) // 10 ms — large enough to slew visibly
+  const [stepThreshold, setStepThreshold] = useState(1_000_000)  // classic 1 ms step threshold
   const [oscPpb, setOscPpb] = useState(0)
   const [oscWander, setOscWander] = useState(0)
   const willStep = Math.abs(initialOffset) > stepThreshold
@@ -117,61 +121,55 @@ export function ClockAdjustment() {
             <div className="flex flex-col gap-3">
               <div className="flex flex-col gap-1">
                 <label className="text-xs text-gray-500">
-                  Initial offset <span className="text-gray-600">(may be negative)</span>
+                  Initial offset <span className="text-gray-600">(log, ±)</span>
                 </label>
                 <div className="flex items-center gap-2">
                   <input
-                    type="range"
-                    min="-500000"
-                    max="500000"
-                    step="1000"
-                    value={initialOffset}
-                    onChange={e => setInitialOffset(Number(e.target.value))}
+                    type="range" min={-POS} max={POS} step={1}
+                    value={Math.round(valueToSymlogPos(initialOffset, POS, 200_000_000, 10_000))}
+                    onChange={e => setInitialOffset(Math.round(symlogToValue(Number(e.target.value), POS, 200_000_000, 10_000) / 1000) * 1000)}
                     className="w-40 accent-ptp-blue"
                   />
                   <span className="font-mono text-sm text-ptp-blue w-24">{formatNs(initialOffset)}</span>
                 </div>
               </div>
               <div className="flex flex-col gap-1">
-                <label className="text-xs text-gray-500">Step threshold</label>
+                <label className="text-xs text-gray-500">Step threshold <span className="text-gray-600">(log)</span></label>
                 <div className="flex items-center gap-2">
                   <input
-                    type="range"
-                    min="10000"
-                    max="500000"
-                    step="1000"
-                    value={stepThreshold}
-                    onChange={e => setStepThreshold(Number(e.target.value))}
+                    type="range" min={0} max={POS} step={1}
+                    value={Math.round(valueToSymlogPos(stepThreshold, POS, 100_000_000, 10_000))}
+                    onChange={e => setStepThreshold(Math.max(10_000, Math.round(symlogToValue(Number(e.target.value), POS, 100_000_000, 10_000) / 1000) * 1000))}
                     className="w-40 accent-ptp-amber"
                   />
                   <span className="font-mono text-sm text-ptp-amber w-24">{formatNs(stepThreshold)}</span>
                 </div>
               </div>
               <div className="flex flex-col gap-1">
-                <label className="text-xs text-gray-500">Oscillator error</label>
+                <label className="text-xs text-gray-500">Oscillator error <span className="text-gray-600">(log, ±)</span></label>
                 <div className="flex items-center gap-2">
                   <input
-                    type="range" min="-500" max="500" step="5"
-                    value={oscPpb}
-                    onChange={e => setOscPpb(Number(e.target.value))}
+                    type="range" min={-POS} max={POS} step={1}
+                    value={Math.round(valueToSymlogPos(oscPpb, POS, 100_000, 100))}
+                    onChange={e => setOscPpb(Math.round(symlogToValue(Number(e.target.value), POS, 100_000, 100)))}
                     className="w-40 accent-purple-400"
                   />
-                  <span className="font-mono text-sm text-purple-400 w-24">{oscPpb} ppb</span>
+                  <span className="font-mono text-sm text-purple-400 w-24">{fmtPpb(oscPpb)}</span>
                 </div>
               </div>
               <div className="flex flex-col gap-1">
                 <label className="text-xs text-gray-500">Oscillator wander</label>
                 <div className="flex items-center gap-2">
                   <input
-                    type="range" min="0" max="60" step="1"
+                    type="range" min="0" max="1000" step="10"
                     value={oscWander}
                     onChange={e => setOscWander(Number(e.target.value))}
                     className="w-40 accent-purple-400"
                   />
-                  <span className="font-mono text-sm text-purple-400 w-24">{oscWander === 0 ? 'stable' : `${oscWander} ppb`}</span>
+                  <span className="font-mono text-sm text-purple-400 w-24">{oscWander === 0 ? 'stable' : fmtPpb(oscWander)}</span>
                 </div>
               </div>
-              <p className="text-xs text-gray-600">Oscillator range ≈ good TCXO/OCXO grade (see Servo &amp; PLL → Crystal Oscillators).</p>
+              <p className="text-xs text-gray-600">Oscillator spans OCXO (ppb) → cheap XO (±100 ppm); the servo uses its ±500 ppm range to discipline it. See Servo &amp; PLL → Crystal Oscillators.</p>
               <div className={`text-sm rounded-lg px-3 py-2 border ${
                 willStep
                   ? 'bg-ptp-red/10 border-ptp-red/30 text-ptp-red'
@@ -189,7 +187,7 @@ export function ClockAdjustment() {
               <ClockFace offsetNs={0} label="After correction" color="#10B981" />
             </div>
           </div>
-          <SlewVsStepChart initialOffsetNs={initialOffset} slewRateNsPerSec={500} stepThresholdNs={stepThreshold}
+          <SlewVsStepChart initialOffsetNs={initialOffset} slewRateNsPerSec={500_000} stepThresholdNs={stepThreshold}
             oscillatorPpb={oscPpb} oscillatorWanderPpb={oscWander} />
           <p className="text-xs text-gray-600 mt-2 text-center">
             Red dashed = step once (open loop). Green = continuous slew. Blue = the closed-loop servo. With a bad
@@ -202,22 +200,23 @@ export function ClockAdjustment() {
         <div className="bg-gray-900 rounded-xl p-5 border border-gray-800">
           <h3 className="font-semibold text-white mb-2">How long does slewing take?</h3>
           <p className="text-sm text-gray-400 mb-3">
-            At the Linux max slew rate of 500 ns/s:
+            At the Linux max slew rate of ±500 ppm (0.5 ms per second):
           </p>
           <div className="font-mono text-sm space-y-1 text-gray-300">
             <div>1 µs offset → <span className="text-ptp-green">2 ms</span> to converge</div>
-            <div>1 ms offset → <span className="text-ptp-amber">33 minutes</span> to converge</div>
-            <div>1 s  offset → <span className="text-ptp-red">23 days</span> to converge</div>
+            <div>1 ms offset → <span className="text-ptp-green">2 s</span> to converge</div>
+            <div>1 s&nbsp; offset → <span className="text-ptp-amber">33 minutes</span> to converge</div>
+            <div>1 min offset → <span className="text-ptp-red">~1.4 years</span> to converge</div>
           </div>
           <p className="text-xs text-gray-500 mt-3">
-            This is why PTP daemons (ptp4l, phc2sys) step the clock when the offset is large,
-            then switch to slew once within the slew-convergence window.
+            Sub-millisecond offsets slew away in seconds, but a one-second offset would take half an hour —
+            which is why PTP daemons (ptp4l, phc2sys) step the clock when the offset is large, then slew once
+            within range.
           </p>
           <p className="text-xs text-gray-500 mt-2">
-            <span className="text-gray-300">For 48 kHz audio:</span> a step drops/duplicates samples (a click),
-            while the max 500 ns/s slew is a 500 ppb rate error — only ~0.024 samples/s — inaudible, but it must
-            settle before the ring buffer drifts out. Once locked, the residual rate error is what determines how
-            long the buffer survives.
+            <span className="text-gray-300">For 48 kHz audio:</span> a step drops/duplicates samples (a click).
+            Slewing at the full 500 ppm is a 24 samples/s rate error — large, so you only do it briefly to catch
+            up; once locked, the small residual rate error is what determines how long the buffer survives.
           </p>
         </div>
       </div>

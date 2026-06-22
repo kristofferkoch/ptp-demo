@@ -35,6 +35,22 @@ export function driftSecondsPerYear(ppb: number): number {
   return ppbToFraction(ppb) * SECONDS_PER_YEAR
 }
 
+/**
+ * Symmetric-log slider mapping: a linear DOM range slider whose position maps
+ * to a value that is linear within ±`constant` and logarithmic beyond — so a
+ * wide ± range still has fine resolution near zero. `pos` runs over ±`posMax`.
+ */
+export function symlogToValue(pos: number, posMax: number, maxAbs: number, constant: number): number {
+  const tMax = Math.log1p(maxAbs / constant)
+  const t = (pos / posMax) * tMax
+  return Math.sign(t) * constant * Math.expm1(Math.abs(t))
+}
+
+export function valueToSymlogPos(value: number, posMax: number, maxAbs: number, constant: number): number {
+  const tMax = Math.log1p(maxAbs / constant)
+  return (posMax * Math.sign(value) * Math.log1p(Math.abs(value) / constant)) / tMax
+}
+
 /** Format a duration in seconds with an adaptive unit (ns … years). */
 export function formatDuration(sec: number): string {
   const a = Math.abs(sec)

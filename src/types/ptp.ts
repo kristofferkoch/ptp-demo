@@ -81,8 +81,10 @@ export const DEFAULT_SERVO_CONFIG: ServoConfig = {
   kp: 0.7,
   ki: 0.3,
   stepThresholdNs: 1_000_000,
-  maxSlewRateNsPerSec: 500,
-  maxIntegral: 200_000,
+  // Real Linux adjtimex frequency-adjustment ceiling is ±500 ppm = ±500,000 ns/s.
+  // This is what lets the servo discipline an ordinary (off-frequency) crystal.
+  maxSlewRateNsPerSec: 500_000,
+  maxIntegral: 2_000_000,
 }
 
 export const DEFAULT_SIM_CONFIG: SimConfig = {

@@ -80,8 +80,9 @@ export function CrystalPrimer() {
         continuously cancels the crystal&apos;s frequency error and slow drift. In the Playground and Convergence
         Comparison the <span className="text-purple-400">Oscillator error</span> slider is the crystal&apos;s standing
         offset (tolerance + temperature) and <span className="text-purple-400">wander</span> is its instability (aging,
-        temperature drift, vibration). Their range is scaled to the good TCXO/OCXO region a real PTP slave uses; a cheap
-        ±50 ppm XO would need the full ±500 ppm hardware adjustment range to stay locked.
+        temperature drift, vibration). The sliders span an OCXO (a few ppb) up to a cheap ±100 ppm XO; the servo
+        disciplines them using the same ±500 ppm frequency-adjustment range real Linux exposes through
+        <span className="font-mono"> adjtimex</span>.
       </p>
     </div>
   )

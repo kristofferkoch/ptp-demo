@@ -72,7 +72,7 @@ describe('tickServo — PI integrator', () => {
     // kp=0, ki=1, slew limit 500 ns/tick, constant positive error 1000 ns
     // After tick 0: integral=1000, correction=1000 → clamped → subsequent ticks freeze integral
     // because error>0 and output is saturated high (same direction → winding worsens saturation)
-    const config = { ...DEFAULT_SERVO_CONFIG, stepThresholdNs: 1_000_000_000, kp: 0, ki: 1 }
+    const config = { ...DEFAULT_SERVO_CONFIG, stepThresholdNs: 1_000_000_000, kp: 0, ki: 1, maxSlewRateNsPerSec: 500 }
     for (let i = 0; i < 20; i++) {
       const r = tickServo(1000, state, config, 1)
       state = r.nextState
@@ -94,7 +94,7 @@ describe('tickServo — PI integrator', () => {
 
 describe('simulateServo — convergence', () => {
   it('converges 100 000 ns offset to < 100 ns within 250 ticks', () => {
-    // At maxSlewRate=500 ns/s: 100 000 ns / 500 ns/tick = 200 ticks minimum
+    // With the ±500 ppm ceiling the PI loop converges in a few dozen ticks.
     const snapshots = simulateServo(100_000, 250, DEFAULT_SERVO_CONFIG, 1)
     const final = snapshots[snapshots.length - 1]
     expect(Math.abs(final.trueOffsetNs)).toBeLessThan(100)

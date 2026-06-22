@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   ppbToPpm, ppbToPercent, driftSecondsPerDay, driftSecondsPerYear,
-  SECONDS_PER_YEAR, formatDuration,
+  SECONDS_PER_YEAR, formatDuration, symlogToValue, valueToSymlogPos,
 } from '../../src/lib/units'
 
 describe('unit conversions', () => {
@@ -22,6 +22,24 @@ describe('drift', () => {
   })
   it('1 ppb drifts ~86.4 µs/day', () => {
     expect(driftSecondsPerDay(1)).toBeCloseTo(8.64e-5, 9)
+  })
+})
+
+describe('symlog slider mapping', () => {
+  const posMax = 1000, maxAbs = 100_000, C = 100
+  it('maps the endpoints and centre', () => {
+    expect(symlogToValue(0, posMax, maxAbs, C)).toBe(0)
+    expect(symlogToValue(posMax, posMax, maxAbs, C)).toBeCloseTo(maxAbs, 3)
+    expect(symlogToValue(-posMax, posMax, maxAbs, C)).toBeCloseTo(-maxAbs, 3)
+  })
+  it('round-trips value → pos → value', () => {
+    for (const v of [50, -2500, 12_345, -100_000]) {
+      expect(symlogToValue(valueToSymlogPos(v, posMax, maxAbs, C), posMax, maxAbs, C)).toBeCloseTo(v, 3)
+    }
+  })
+  it('gives finer resolution near zero than a linear slider', () => {
+    // Half-way along the slider should be far below the linear midpoint (maxAbs/2).
+    expect(symlogToValue(posMax / 2, posMax, maxAbs, C)).toBeLessThan(maxAbs / 2)
   })
 })
 

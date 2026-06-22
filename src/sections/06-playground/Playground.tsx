@@ -7,7 +7,12 @@ import { DEFAULT_SERVO_CONFIG, DEFAULT_SIM_CONFIG } from '../../types/ptp'
 import { formatNs } from '../../lib/ptp'
 import { sampleSlipPerSec, bufferSamplesForMs, secondsToBufferUnderrun } from '../../lib/audio'
 import { settleIndex, chooseSegments } from '../../lib/timeaxis'
+import { symlogToValue, valueToSymlogPos } from '../../lib/units'
 import type { SimConfig } from '../../types/ptp'
+
+function fmtPpb(v: number): string {
+  return Math.abs(v) >= 1000 ? `${(v / 1000).toFixed(2)} ppm` : `${Math.round(v)} ppb`
+}
 
 const BUFFER_MS = 10 // assumed audio ring-buffer depth
 const RUN_TICKS = 600 // run long enough to capture slow convergence
@@ -50,6 +55,28 @@ function Slider({ label, min, max, step, value, onChange, format }: {
         type="range" min={min} max={max} step={step} value={value}
         onChange={e => onChange(Number(e.target.value))}
         className="w-full accent-ptp-blue"
+      />
+    </div>
+  )
+}
+
+/** Symmetric-log slider — fine resolution near zero, used for the wide ± oscillator range. */
+function LogSlider({ label, maxAbs, constant, value, onChange, format }: {
+  label: string; maxAbs: number; constant: number
+  value: number; onChange: (v: number) => void; format: (v: number) => string
+}) {
+  const POS = 1000
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="flex justify-between">
+        <span className="text-xs text-gray-500">{label}</span>
+        <span className="text-xs font-mono text-purple-400">{format(value)}</span>
+      </div>
+      <input
+        type="range" min={-POS} max={POS} step={1}
+        value={Math.round(valueToSymlogPos(value, POS, maxAbs, constant))}
+        onChange={e => onChange(Math.round(symlogToValue(Number(e.target.value), POS, maxAbs, constant)))}
+        className="w-full accent-purple-400"
       />
     </div>
   )
@@ -140,15 +167,16 @@ export function Playground() {
             <div className="bg-gray-900 rounded-2xl p-5 border border-gray-800">
               <h3 className="text-sm font-semibold text-white mb-1 uppercase tracking-wide">Slave Oscillator</h3>
               <p className="text-xs text-gray-600 mb-4">
-                How bad is the slave&apos;s local crystal? Range ≈ good TCXO/OCXO — see the crystal primer in Servo &amp; PLL.
+                How bad is the slave&apos;s local crystal? Spans OCXO (ppb) → cheap XO (±100 ppm). Log scale near zero.
+                See the crystal primer in Servo &amp; PLL.
               </p>
               <div className="space-y-4">
-                <Slider label="Frequency error" min={-500} max={500} step={5}
+                <LogSlider label="Frequency error" maxAbs={100_000} constant={100}
                   value={config.oscillatorPpb} onChange={v => set('oscillatorPpb', v)}
-                  format={v => `${v} ppb`} />
-                <Slider label="Instability (wander)" min={0} max={80} step={1}
+                  format={fmtPpb} />
+                <Slider label="Instability (wander)" min={0} max={1000} step={10}
                   value={config.oscillatorWanderPpb} onChange={v => set('oscillatorWanderPpb', v)}
-                  format={v => v === 0 ? 'stable' : `${v} ppb/tick`} />
+                  format={v => v === 0 ? 'stable' : `${fmtPpb(v)}/tick`} />
               </div>
             </div>
 

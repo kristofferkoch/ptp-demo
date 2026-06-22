@@ -31,7 +31,7 @@ function generateData(
   const willStep = Math.abs(initialOffset) > stepThreshold
   const servoConfig: ServoConfig = {
     kp: 0.7, ki: 0.3, stepThresholdNs: stepThreshold,
-    maxSlewRateNsPerSec: slewRate, maxIntegral: 200_000,
+    maxSlewRateNsPerSec: slewRate, maxIntegral: 2_000_000_000,
   }
 
   let stepV = initialOffset
@@ -84,7 +84,7 @@ interface Props {
 
 export function SlewVsStepChart({
   initialOffsetNs = 50_000,
-  slewRateNsPerSec = 500,
+  slewRateNsPerSec = 500_000,
   stepThresholdNs = 125_000,
   oscillatorPpb = 0,
   oscillatorWanderPpb = 0,
