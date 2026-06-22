@@ -48,6 +48,10 @@ export interface SimConfig {
   ticks: number
   servoConfig: ServoConfig
   seed: number
+  /** Constant frequency error of the slave's local oscillator (ppb = ns/s). */
+  oscillatorPpb: number
+  /** Oscillator instability: random-walk std-dev of the frequency per tick (ppb). */
+  oscillatorWanderPpb: number
 }
 
 export interface PLLParams {
@@ -90,4 +94,6 @@ export const DEFAULT_SIM_CONFIG: SimConfig = {
   ticks: 120,
   servoConfig: DEFAULT_SERVO_CONFIG,
   seed: 42,
+  oscillatorPpb: 0,
+  oscillatorWanderPpb: 0,
 }

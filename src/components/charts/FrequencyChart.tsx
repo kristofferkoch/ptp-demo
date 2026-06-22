@@ -8,13 +8,14 @@ interface Props {
 }
 
 /**
- * Frequency-offset chart (ppb).
+ * Slave rate-error chart (ppb).
  *
- * A slew correction adjusts the oscillator frequency; the applied frequency
- * offset is `correctionNs / syncIntervalSec` (ns per second = parts per
- * billion). Step corrections are instantaneous phase jumps, not frequency
- * changes, so they are plotted as zero. The trace shows the servo disciplining
- * the local oscillator down to ~0 ppb as it locks in.
+ * The net rate error is how fast the slave clock is still drifting relative to
+ * the master — the per-interval change in the true offset (ns/s = ppb). This
+ * captures both the free-running oscillator error and the servo's correction:
+ * when locked it settles to ~0 regardless of how bad the oscillator is, which
+ * is exactly what keeps the audio buffer stable. Step ticks are phase jumps,
+ * not rate, so they are plotted as zero.
  */
 export function FrequencyChart({ snapshots, syncIntervalSec = 1 }: Props) {
   const svgRef = useRef<SVGSVGElement>(null)
@@ -28,9 +29,11 @@ export function FrequencyChart({ snapshots, syncIntervalSec = 1 }: Props) {
     const innerW = W - margin.left - margin.right
     const innerH = H - margin.top - margin.bottom
 
-    const ppb = (s: SimSnapshot) =>
-      s.adjustmentType === 'step' ? 0 : s.correctionNs / syncIntervalSec
-    const raw = snapshots.map(s => ({ elapsedSec: s.elapsedSec, ppb: ppb(s) }))
+    const ratePpb = (s: SimSnapshot, i: number) => {
+      if (i === 0 || s.adjustmentType === 'step') return 0
+      return (s.trueOffsetNs - snapshots[i - 1].trueOffsetNs) / syncIntervalSec
+    }
+    const raw = snapshots.map((s, i) => ({ elapsedSec: s.elapsedSec, ppb: ratePpb(s, i) }))
 
     // Centered moving average — the *effective* rate error the audio buffer
     // integrates (per-tick corrections jitter and largely cancel).

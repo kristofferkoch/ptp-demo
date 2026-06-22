@@ -6,7 +6,7 @@ import { runSimulation } from '../../lib/simulation'
 import { DEFAULT_SERVO_CONFIG, DEFAULT_SIM_CONFIG } from '../../types/ptp'
 import { formatNs } from '../../lib/ptp'
 import { sampleSlipPerSec, bufferSamplesForMs, secondsToBufferUnderrun } from '../../lib/audio'
-import type { SimConfig, SimSnapshot } from '../../types/ptp'
+import type { SimConfig } from '../../types/ptp'
 
 const BUFFER_MS = 10 // assumed audio ring-buffer depth
 
@@ -29,11 +29,6 @@ function fmtDuration(sec: number): string {
   if (sec < 3600) return `${(sec / 60).toFixed(1)} min`
   if (sec < 86_400) return `${(sec / 3600).toFixed(1)} h`
   return `${(sec / 86_400).toFixed(1)} days`
-}
-
-/** Rate error (ppb) the servo applies per tick; a step is a phase jump, not a rate. */
-function ratePpb(s: SimSnapshot, intervalSec: number): number {
-  return s.adjustmentType === 'step' ? 0 : s.correctionNs / intervalSec
 }
 
 function Slider({ label, min, max, step, value, onChange, format }: {
@@ -71,8 +66,12 @@ export function Playground() {
   const finalOffset = lastSnap?.trueOffsetNs ?? 0
 
   // Rate-error metrics — what actually matters for 48 kHz audio.
-  // Peak rate the slave clock ran at while converging (applied slew).
-  const peakRatePpb = Math.max(...snapshots.map(s => Math.abs(ratePpb(s, config.syncIntervalSec))), 0)
+  // Net rate error per tick = how fast the true offset is still drifting (ppb).
+  const netRatePpb = snapshots.map((s, i) =>
+    i === 0 || s.adjustmentType === 'step'
+      ? 0
+      : (s.trueOffsetNs - snapshots[i - 1].trueOffsetNs) / config.syncIntervalSec)
+  const peakRatePpb = Math.max(...netRatePpb.map(Math.abs), 0)
   // Residual rate error = net drift of the true offset over the final window.
   // (Per-tick corrections jitter and cancel; the buffer integrates the net drift.)
   const tailN = Math.min(20, snapshots.length - 1)
@@ -115,6 +114,19 @@ export function Playground() {
                 <Slider label="Path asymmetry" min={-50_000} max={50_000} step={100}
                   value={config.asymmetryNs} onChange={v => set('asymmetryNs', v)}
                   format={v => v === 0 ? '0 ns (symmetric)' : formatNs(v)} />
+              </div>
+            </div>
+
+            <div className="bg-gray-900 rounded-2xl p-5 border border-gray-800">
+              <h3 className="text-sm font-semibold text-white mb-1 uppercase tracking-wide">Slave Oscillator</h3>
+              <p className="text-xs text-gray-600 mb-4">How bad is the slave&apos;s local crystal?</p>
+              <div className="space-y-4">
+                <Slider label="Frequency error" min={-500} max={500} step={5}
+                  value={config.oscillatorPpb} onChange={v => set('oscillatorPpb', v)}
+                  format={v => `${v} ppb`} />
+                <Slider label="Instability (wander)" min={0} max={80} step={1}
+                  value={config.oscillatorWanderPpb} onChange={v => set('oscillatorWanderPpb', v)}
+                  format={v => v === 0 ? 'stable' : `${v} ppb/tick`} />
               </div>
             </div>
 
