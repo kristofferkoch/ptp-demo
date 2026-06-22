@@ -1,5 +1,7 @@
 # PTP Demo
 
+**Live demo: https://kristofferkoch.github.io/ptp-demo/**
+
 An interactive, educational web app explaining the Precision Time Protocol (PTP / IEEE 1588) — message exchange, time math, clock adjustment, and the servo loop that disciplines a slave oscillator to a master clock.
 
 Built with React, TypeScript, Vite, D3, and KaTeX.
