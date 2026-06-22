@@ -139,7 +139,9 @@ export function Playground() {
 
             <div className="bg-gray-900 rounded-2xl p-5 border border-gray-800">
               <h3 className="text-sm font-semibold text-white mb-1 uppercase tracking-wide">Slave Oscillator</h3>
-              <p className="text-xs text-gray-600 mb-4">How bad is the slave&apos;s local crystal?</p>
+              <p className="text-xs text-gray-600 mb-4">
+                How bad is the slave&apos;s local crystal? Range ≈ good TCXO/OCXO — see the crystal primer in Servo &amp; PLL.
+              </p>
               <div className="space-y-4">
                 <Slider label="Frequency error" min={-500} max={500} step={5}
                   value={config.oscillatorPpb} onChange={v => set('oscillatorPpb', v)}

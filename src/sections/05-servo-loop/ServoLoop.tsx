@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { SectionWrapper } from '../../components/layout/SectionWrapper'
 import { PIBlockDiagram } from '../../components/diagrams/PIBlockDiagram'
+import { CrystalPrimer } from '../../components/CrystalPrimer'
 import { BodePlot } from '../../components/charts/BodePlot'
 import { phaseMarginDeg, loopBandwidthHz, isStable } from '../../lib/pll'
 import type { PLLParams } from '../../types/ptp'
@@ -139,27 +140,8 @@ Output → adjtimex(freq) → oscillator speed adjustment (ppb)`}</Code>
           <BodePlot params={params} />
         </div>
 
-        {/* Hardware oscillator */}
-        <div className="bg-gray-900 rounded-xl p-5 border border-gray-800">
-          <h3 className="font-semibold text-white mb-2">Hardware Oscillators</h3>
-          <p className="text-sm text-gray-400 mb-3">
-            The VCO in the PLL is the system's physical clock source. The better the oscillator, the less work the servo has to do:
-          </p>
-          <div className="grid grid-cols-3 gap-3 text-sm">
-            {[
-              { type: 'XTAL',  accuracy: '±100 ppm', holdover: 'seconds',  use: 'Budget NICs' },
-              { type: 'TCXO',  accuracy: '±2 ppm',   holdover: 'minutes',  use: 'Server NICs, switches' },
-              { type: 'OCXO',  accuracy: '±10 ppb',  holdover: 'hours',    use: 'Telecom, Grandmaster' },
-            ].map(osc => (
-              <div key={osc.type} className="bg-gray-800 rounded-lg p-3">
-                <div className="font-mono font-semibold text-ptp-purple">{osc.type}</div>
-                <div className="text-xs text-gray-500 mt-1">Accuracy: {osc.accuracy}</div>
-                <div className="text-xs text-gray-500">Holdover: {osc.holdover}</div>
-                <div className="text-xs text-gray-600 mt-1">{osc.use}</div>
-              </div>
-            ))}
-          </div>
-        </div>
+        {/* Crystal oscillator primer */}
+        <CrystalPrimer />
       </div>
     </SectionWrapper>
   )

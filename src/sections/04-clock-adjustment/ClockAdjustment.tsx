@@ -171,6 +171,7 @@ export function ClockAdjustment() {
                   <span className="font-mono text-sm text-purple-400 w-24">{oscWander === 0 ? 'stable' : `${oscWander} ppb`}</span>
                 </div>
               </div>
+              <p className="text-xs text-gray-600">Oscillator range ≈ good TCXO/OCXO grade (see Servo &amp; PLL → Crystal Oscillators).</p>
               <div className={`text-sm rounded-lg px-3 py-2 border ${
                 willStep
                   ? 'bg-ptp-red/10 border-ptp-red/30 text-ptp-red'
